@@ -906,7 +906,8 @@ you should place your code here."
     (setq mcp-server-emacs-tools-enabled
           '(org-agenda org-search org-get-node org-list-templates org-list-tags
                        org-capture org-update-node org-refile org-archive org-clock
-                       org-roam-search org-roam-get-node org-roam-capture))
+                       org-roam-search org-roam-get-node org-roam-capture
+                       org-roam-capture-today elfeed-sync elfeed-search))
     (setq mcp-server-emacs-tools-org-allowed-roots (list (expand-file-name "~/org")))
     (setq mcp-server-security-prompt-for-permissions t)
     (add-hook 'emacs-startup-hook #'mcp-server-start-unix))
@@ -1059,3 +1060,60 @@ you should place your code here."
 ;;  '(default ((t (:background nil)))))
 ;; Do not write anything past this comment. This is where Emacs will
 ;; auto-generate custom variable definitions.
+(defun dotspacemacs/emacs-custom-settings ()
+  "Emacs custom settings.
+This is an auto-generated function, do not modify its content directly, use
+Emacs customize menu instead.
+This function is called at the very end of Spacemacs initialization."
+  (custom-set-variables
+   ;; custom-set-variables was added by Custom.
+   ;; If you edit it by hand, you could mess it up, so be careful.
+   ;; Your init file should contain only one such instance.
+   ;; If there is more than one, they won't work right.
+   '(org-agenda-files
+     '("/home/andres/org/work.org" "/home/andres/org/hobby.org"
+       "/home/andres/org/projects.org" "/home/andres/org/gtd.org"
+       "/home/andres/org/roam/daily/2026-06-05.org"
+       "/home/andres/org/roam/daily/2026-06-06.org"
+       "/home/andres/org/roam/daily/2026-06-08.org"
+       "/home/andres/org/roam/daily/2026-06-12.org"
+       "/home/andres/org/roam/daily/2026-06-13.org"
+       "/home/andres/org/roam/daily/2026-06-15.org"
+       "/home/andres/org/roam/daily/2026-06-16.org"
+       "/home/andres/org/roam/daily/2026-06-17.org"
+       "/home/andres/org/roam/daily/2026-06-18.org"
+       "/home/andres/org/roam/ideas/awesome.org"
+       "/home/andres/org/roam/ideas/new_idea.org"
+       "/home/andres/org/roam/ideas/second_brain.org"
+       "/home/andres/org/roam/ideas/vw_bus.org"
+       "/home/andres/org/roam/journal/2026-06-05.org"
+       "/home/andres/org/roam/references/123.org"
+       "/home/andres/org/roam/research/gps_robot_navigation.org"
+       "/home/andres/org/roam/research/underwater_imaging.org"
+       "/home/andres/org/roam/research/vla.org"
+       "/home/andres/org/roam/20260605115440-org_mode_first_post.org"
+       "/home/andres/org/roam/20260605120038-let_create_a_new_node.org"
+       "/home/andres/org/roam/20260612094519-software_engineering.org"
+       "/home/andres/org/roam/20260612094655-c.org"
+       "/home/andres/org/roam/20260612094751-python.org"
+       "/home/andres/org/roam/20260612094913-rust.org"
+       "/home/andres/org/roam/20260612095207-programing_languages_that_i_have_used_in_the_past.org"
+       "/home/andres/org/roam/20260612095344-build_system.org"
+       "/home/andres/org/roam/aquaculture_robotics.org"
+       "/home/andres/org/roam/fish_biomass_estimation.org"
+       "/home/andres/org/roam/fish_detection_methods.org"
+       "/home/andres/org/roam/paper_accurate_underwater_camera_calibration_hu_2026.org"
+       "/home/andres/org/roam/paper_calibration_tool_for_refractive_underwater_vision_seegraber_2025.org"
+       "/home/andres/org/roam/paper_deep_learning_for_camera_calibration_survey_liao_2025.org"
+       "/home/andres/org/roam/paper_high_precision_underwater_3d_reconstruction_xu_2025.org"
+       "/home/andres/org/roam/paper_online_self_calibrating_refractive_camera_model_singh_2023.org"
+       "/home/andres/org/roam/paper_robots_need_more_than_vla_karcini_2026.org"
+       "/home/andres/org/roam/underwater_camera_calibration_literature_review_2010_2026.org"
+       "/home/andres/org/roam/underwater_computer_vision.org")))
+  (custom-set-faces
+   ;; custom-set-faces was added by Custom.
+   ;; If you edit it by hand, you could mess it up, so be careful.
+   ;; Your init file should contain only one such instance.
+   ;; If there is more than one, they won't work right.
+   '(default ((t (:background nil)))))
+  )

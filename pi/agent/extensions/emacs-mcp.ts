@@ -27,7 +27,11 @@ const DEFAULT_SOCKET = path.join(
 const SOCKET_PATH = process.env.EMACS_MCP_SOCKET ?? DEFAULT_SOCKET;
 const ENABLE_EVAL_ELISP = process.env.EMACS_MCP_ENABLE_EVAL_ELISP === "1";
 
-const MCP_TOOLS: Array<{ name: string; description: string }> = [
+const MCP_TOOLS: Array<{
+  name: string;
+  description: string;
+  parameters?: any;
+}> = [
   { name: "org-agenda", description: "Org agenda and TODO views" },
   { name: "org-search", description: "Org heading search" },
   { name: "org-get-node", description: "Fetch org heading or file body" },
@@ -41,6 +45,20 @@ const MCP_TOOLS: Array<{ name: string; description: string }> = [
   { name: "org-roam-search", description: "Search org-roam nodes" },
   { name: "org-roam-get-node", description: "Get org-roam node + backlinks" },
   { name: "org-roam-capture", description: "Capture org-roam node" },
+  { name: "org-roam-capture-today", description: "Append content to today's daily roam note" },
+  { name: "elfeed-sync", description: "Sync RSS feeds from remote servers" },
+  {
+    name: "elfeed-search",
+    description: "Search elfeed RSS entries using elfeed filter syntax. Examples: '+unread' for all unread, '+unread @1-day-ago' for unread since yesterday, '@7-days-ago' for all entries in last 7 days. Returns entry titles, links, dates, tags, feed names, and full content.",
+    parameters: Type.Object({
+      filter: Type.Optional(Type.String({
+        description: "Elfeed search filter. Use +tag for required tags, -tag for excluded, @N-units-ago for date range (e.g. @1-day-ago, @7-days-ago, @6-months-ago). Default: +unread",
+      })),
+      limit: Type.Optional(Type.Integer({
+        description: "Max entries to return (default 50, max 200)",
+      })),
+    }, { additionalProperties: false }),
+  },
 ];
 
 if (ENABLE_EVAL_ELISP) {
@@ -154,7 +172,7 @@ export default function (pi: ExtensionAPI) {
       name: tool.name,
       label: tool.name,
       description: tool.description,
-      parameters: Type.Object({}, { additionalProperties: true }),
+      parameters: tool.parameters ?? Type.Object({}, { additionalProperties: true }),
       async execute(_toolCallId, params) {
         logLine(`tool_call name=${tool.name}`);
         const result = await mcpRequest(SOCKET_PATH, "tools/call", {
