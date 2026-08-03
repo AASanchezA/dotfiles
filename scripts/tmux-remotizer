@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+
+# Extract hosts from ~/.ssh/config
+if [[ -f ~/.ssh/config ]]; then
+    hosts=$(grep -i "^Host " ~/.ssh/config | awk '{print $2}' | grep -v "*" | fzf --prompt="Remote Host > ")
+else
+    echo "No ~/.ssh/config found"
+    exit 1
+fi
+
+if [[ -z $hosts ]]; then
+    echo "No host selected"
+    exit 1
+fi
+
+session_name="remote-$hosts"
+
+# If not in tmux, create the session and attach
+if [[ -z $TMUX ]]; then
+    tmux new-session -s "$session_name" "ssh -t $hosts 'tmux attach || tmux'"
+    exit 0
+fi
+
+# If already in tmux, create the session in background if it doesn't exist
+if ! tmux has-session -t "$session_name" 2> /dev/null; then
+    tmux new-session -ds "$session_name" "ssh -t $hosts 'tmux attach || tmux'"
+fi
+
+# Switch to the remote session
+tmux switch-client -t "$session_name"
+
+echo "Connected to $hosts"
+exit 0
