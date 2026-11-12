@@ -10,7 +10,7 @@ require("browsher").setup({
     --- Allow line numbers with uncommitted changes.
     allow_line_numbers_with_uncommitted_changes = false,
     --- Command to open URLs (e.g., 'firefox').
-    open_cmd = nil,
+    open_cmd = "+",
     --- Custom providers for building URLs.
     ---
     --- Each provider is a table with the following keys:

@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+
+# Remote Compilation Workflow
+# Watches local files, rsyncs changes to remote, triggers build in tmux session
+# Must be run from inside a worktree directory (wt/{branch})
+
+BRANCH=""
+BUILD_CMD=""
+EXCLUDES=()
+DRY_RUN=false
+REMOTE_HOST="remote"
+DEBOUNCE_SEC="0.5"
+MODE="watch"
+
+# Parse arguments
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --branch|-b)
+            BRANCH="$2"
+            shift 2
+            ;;
+        --build|-c)
+            BUILD_CMD="$2"
+            shift 2
+            ;;
+        --exclude|-e)
+            EXCLUDES+=("$2")
+            shift 2
+            ;;
+        --mode|-m)
+            MODE="$2"
+            shift 2
+            ;;
+        --dry-run)
+            DRY_RUN=true
+            shift
+            ;;
+        --remote|-r)
+            REMOTE_HOST="$2"
+            shift 2
+            ;;
+        --help|-h)
+            echo "Usage: remote-build [OPTIONS]"
+            echo ""
+            echo "Watches local files, rsyncs changes to remote, triggers build in tmux session"
+            echo "Must be run from inside a worktree directory (wt/{branch})"
+            echo ""
+            echo "Options:"
+            echo "  -b, --branch BRANCH     Branch/worktree to sync (default: current branch)"
+            echo "  -c, --build COMMAND     Build command to run on remote (required)"
+            echo "  -e, --exclude PATTERN   Rsync exclude patterns (can be repeated)"
+            echo "  -m, --mode MODE         'watch' (default) or 'once' (sync+build+exit)"
+            echo "  -r, --remote HOST       SSH remote host (default: remote)"
+            echo "  --dry-run               Show what would be executed"
+            echo "  -h, --help              Show this help message"
+            echo ""
+            echo "Examples:"
+            echo "  remote-build -c 'make -j8'"
+            echo "  remote-build -m once -c 'bazel build //...'   # single-shot: sync, build, exit"
+            echo "  remote-build -b feature/foo -c 'cargo build' -e target/ -e '*.tmp'"
+            echo "  remote-build -r build-server -c 'cmake --build build'"
+            echo ""
+            echo "Requirements:"
+            echo "  - GHQ_ROOT environment variable must be set"
+            echo "  - Must run from inside worktree (wt/{branch})"
+            echo "  - SSH socket directory: ~/.ssh/sockets/"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            echo "Run 'remote-build --help' for usage" >&2
+            exit 1
+            ;;
+    esac
+done
+
+# Validate required arguments
+if [[ -z "$BUILD_CMD" ]]; then
+    echo "Error: --build/-c is required" >&2
+    exit 1
+fi
+
+# Validate mode
+if [[ "$MODE" != "watch" && "$MODE" != "once" ]]; then
+    echo "Error: --mode must be 'watch' or 'once' (got: $MODE)" >&2
+    exit 1
+fi
+
+# Check GHQ_ROOT
+if [[ -z "$GHQ_ROOT" ]]; then
+    echo "Error: GHQ_ROOT environment variable is not set" >&2
+    exit 1
+fi
+
+# Detect current branch if not specified
+if [[ -z "$BRANCH" ]]; then
+    BRANCH=$(git branch --show-current)
+    if [[ -z "$BRANCH" ]]; then
+        echo "Error: Could not detect current git branch" >&2
+        exit 1
+    fi
+fi
+
+# Calculate paths relative to GHQ_ROOT
+WORKTREE_PATH="${PWD#$GHQ_ROOT/}"
+if [[ "$WORKTREE_PATH" == "$PWD" ]]; then
+    echo "Error: Current directory is not under GHQ_ROOT ($GHQ_ROOT)" >&2
+    exit 1
+fi
+
+# Extract project root (strip /wt/* and everything after)
+PROJECT_ROOT="${WORKTREE_PATH%/wt/*}"
+
+# Validate we're actually in a worktree directory
+if [[ "$WORKTREE_PATH" == "$PROJECT_ROOT" ]]; then
+    echo "Error: Not running from a worktree directory (wt/{branch})" >&2
+    echo "Run: cd wt/{branch} first" >&2
+    exit 1
+fi
+
+# Clean branch name for tmux session (matches tmux-worktree convention)
+CLEAN_NAME=$(echo "$BRANCH" | tr "./" "__")
+SESSION_NAME="remote-build-$CLEAN_NAME"
+
+echo "=== Remote Build Setup ==="
+echo "Mode: $MODE"
+echo "Remote: $REMOTE_HOST"
+echo "Branch: $BRANCH"
+echo "Worktree path: $WORKTREE_PATH"
+echo "Project root: $PROJECT_ROOT"
+echo "Build command: $BUILD_CMD"
+if [[ "$MODE" == "watch" ]]; then
+    echo "Tmux session: $SESSION_NAME"
+    echo "Debounce: ${DEBOUNCE_SEC}s"
+fi
+if [[ ${#EXCLUDES[@]} -gt 0 ]]; then
+    echo "Excludes: ${EXCLUDES[*]}"
+fi
+echo ""
+
+# Build rsync exclude arguments as array
+RSYNC_EXCLUDES=()
+for pattern in "${EXCLUDES[@]}"; do
+    RSYNC_EXCLUDES+=("--exclude=$pattern")
+done
+
+# Create remote worktree if it doesn't exist (using remote tmux-worktree)
+# Run a command on the remote inside a login shell so ~/bin is in PATH
+remote_ssh() {
+    # ssh "$REMOTE_HOST" "bash -l -c $(printf '%q' "$1")"
+    ssh "$REMOTE_HOST" "zsh -i -c $(printf '%q' "$1")"
+}
+
+echo "Checking remote worktree..."
+if $DRY_RUN; then
+    echo "[DRY-RUN] ssh $REMOTE_HOST 'cd $GHQ_ROOT/$PROJECT_ROOT && tmux-worktree --force $BRANCH'"
+else
+    if ! ssh "$REMOTE_HOST" "test -d $GHQ_ROOT/$WORKTREE_PATH" 2>/dev/null; then
+        echo "Creating remote worktree..."
+        if ! remote_ssh "cd $GHQ_ROOT/$PROJECT_ROOT && tmux-worktree --force $BRANCH"; then
+            echo "Error: Failed to create remote worktree" >&2
+            exit 1
+        fi
+        echo "Remote worktree created"
+    else
+        echo "Remote worktree already exists"
+    fi
+fi
+
+if [[ "$MODE" == "once" ]]; then
+    # ── Single-shot mode: rsync → build → exit ──
+    echo ""
+    echo "=== Syncing files ==="
+    RSYNC_CMD=(rsync -avzh --progress --delete --filter=':- .gitignore' "${RSYNC_EXCLUDES[@]}" . "$REMOTE_HOST:$GHQ_ROOT/$WORKTREE_PATH/")
+    if $DRY_RUN; then
+        echo "[DRY-RUN] ${RSYNC_CMD[*]}"
+        echo "[DRY-RUN] ssh $REMOTE_HOST 'cd $GHQ_ROOT/$WORKTREE_PATH && $BUILD_CMD'"
+        exit 0
+    fi
+    if ! "${RSYNC_CMD[@]}"; then
+        echo "Error: rsync failed" >&2
+        exit 1
+    fi
+    echo ""
+    echo "=== Building remotely ==="
+    remote_ssh "cd $GHQ_ROOT/$WORKTREE_PATH && $BUILD_CMD"
+    exit $?
+else
+    # ── Watch mode: entr loop (original behavior) ──
+
+    # Create remote tmux session if it doesn't exist
+    echo "Checking remote tmux session..."
+    if $DRY_RUN; then
+        echo "[DRY-RUN] ssh $REMOTE_HOST 'tmux new-session -ds $SESSION_NAME -c $GHQ_ROOT/$WORKTREE_PATH'"
+    else
+        if ! ssh "$REMOTE_HOST" "tmux has-session -t $SESSION_NAME" 2>/dev/null; then
+            echo "Creating tmux session..."
+            ssh "$REMOTE_HOST" "tmux new-session -ds $SESSION_NAME -c $GHQ_ROOT/$WORKTREE_PATH"
+            echo "Tmux session created"
+        else
+            echo "Tmux session already exists"
+        fi
+    fi
+
+    echo ""
+    echo "=== Starting Watch Loop ==="
+    echo "Watching files with ${DEBOUNCE_SEC}s debounce"
+    echo "Press Ctrl+C to stop"
+    echo ""
+
+    # Escape build command for safe shell insertion
+    ESCAPED_CMD=$(printf '%q' "$BUILD_CMD")
+
+    # Pre-build exclude flags as a flat string for embedding in entr -s
+    RSYNC_EXCLUDES_STR=""
+    for pattern in "${EXCLUDES[@]}"; do
+        RSYNC_EXCLUDES_STR+=" --exclude=$pattern"
+    done
+
+    if $DRY_RUN; then
+        echo "[DRY-RUN] git ls-files | entr -s 'sleep $DEBOUNCE_SEC && rsync -avzh --delete --progress --filter=\":- .gitignore\"$RSYNC_EXCLUDES_STR . $REMOTE_HOST:$GHQ_ROOT/$WORKTREE_PATH/ && ssh $REMOTE_HOST \"tmux send-keys -t $SESSION_NAME $ESCAPED_CMD Enter\"'"
+        exit 0
+    fi
+
+    # Main watch loop
+    git ls-files | entr -s "
+        sleep $DEBOUNCE_SEC
+        rsync -avzh --delete --progress --filter=':- .gitignore'$RSYNC_EXCLUDES_STR . $REMOTE_HOST:$GHQ_ROOT/$WORKTREE_PATH/
+        ssh $REMOTE_HOST \"tmux send-keys -t $SESSION_NAME $ESCAPED_CMD Enter\"
+    "
+fi

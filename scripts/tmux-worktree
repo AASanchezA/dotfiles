@@ -28,16 +28,20 @@ if [[ -d $worktree_path ]]; then
     if [[ $force == true ]]; then
         git worktree remove --force "$worktree_path" &&
         git branch -D "$branch" &&
-        git fetch origin "$branch":"$branch" &&
+        git fetch origin "+refs/heads/$branch:refs/remotes/origin/$branch" &&
+        git branch --no-track -f "$branch" "origin/$branch" &&
         git worktree add "$worktree_path" "$branch" &&
-        git -C "$worktree_path" branch --set-upstream-to="origin/$branch"
+        git config "branch.$branch.remote" origin &&
+        git config "branch.$branch.merge" "refs/heads/$branch"
     else
         echo "worktree already exists at $worktree_path (use --force to recreate)"
     fi
 else
-    git fetch origin "$branch":"$branch" &&
+    git fetch origin "+refs/heads/$branch:refs/remotes/origin/$branch" &&
+    git branch --no-track "$branch" "origin/$branch" 2>/dev/null &&
     git worktree add "$worktree_path" "$branch" &&
-    git -C "$worktree_path" branch --set-upstream-to="origin/$branch"
+    git config "branch.$branch.remote" origin &&
+    git config "branch.$branch.merge" "refs/heads/$branch"
 fi
 
 if tmux list-windows -t "$session_name" -F '#W' | grep -q "^${clean_name}$"; then

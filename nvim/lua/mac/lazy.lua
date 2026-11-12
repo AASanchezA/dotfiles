@@ -136,10 +136,6 @@ require("lazy").setup({
         },
     },
     {
-        "milanglacier/minuet-ai.nvim",
-        dependencies = { "nvim-lua/plenary.nvim" }
-    },
-    {
         "folke/snacks.nvim",
         priority = 1000,
         lazy = false
@@ -158,6 +154,18 @@ require("lazy").setup({
             -- Experimental LSP support
             vim.lsp.enable('org')
         end,
+        'stevearc/conform.nvim',
+        opts = {},
+    },
+    {
+        "pwntester/octo.nvim",
+        dependencies = {
+            "nvim-lua/plenary.nvim",
+            "nvim-telescope/telescope.nvim",
+            -- OR "ibhagwan/fzf-lua",
+            -- OR "folke/snacks.nvim",
+            "nvim-tree/nvim-web-devicons", -- optional if file_panel.icons is a function
+        },
     }
 
 })

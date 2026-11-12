@@ -1,3 +1,7 @@
+--  Setting leader key before everything
+vim.g.mapleader = ","
+vim.g.maplocalleader = " "
+
 vim.opt.guicursor = ""
 vim.opt.nu = true
 vim.opt.relativenumber = false
