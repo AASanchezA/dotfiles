@@ -38,7 +38,7 @@ if [[ -d $worktree_path ]]; then
     fi
 else
     git fetch origin "+refs/heads/$branch:refs/remotes/origin/$branch" &&
-    git branch --no-track "$branch" "origin/$branch" 2>/dev/null &&
+    { git branch --no-track "$branch" "origin/$branch" 2>/dev/null || true; } &&
     git worktree add "$worktree_path" "$branch" &&
     git config "branch.$branch.remote" origin &&
     git config "branch.$branch.merge" "refs/heads/$branch"

@@ -3,7 +3,15 @@ require("octo").setup({
     picker = "telescope",
     -- bare Octo command opens picker of commands
     enable_builtin = true,
+    mappings = {
+        submit_win = {
+            approve_review = { lhs = "<leader>oa", desc = "approve review", mode = { "n" } },
+            comment_review = { lhs = "<leader>or", desc = "comment review", mode = { "n" } },
+            request_changes = { lhs = "<leader>oR", desc = "request changes review", mode = { "n" } },
+        },
+    },
 })
+
 
 vim.keymap.set('n', '<leader>oi', '<CMD>Octo issue list<CR>', { desc = 'List GitHub Issues' })
 vim.keymap.set('n', '<leader>op', '<CMD>Octo pr list<CR>', { desc = 'List GitHub PullRequests' })

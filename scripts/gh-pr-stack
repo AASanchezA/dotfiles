@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# fzf picker for the gh-stack (gh stack) containing a PR.
+# Usage: gh-pr-stack [--pause] <repo-path> <owner/repo> <pr-number>
+set -euo pipefail
+
+pause=0
+[[ "${1:-}" == "--pause" ]] && { pause=1; shift; }
+repo_path="${1:?usage: gh-pr-stack [--pause] <repo-path> <owner/repo> <pr-number>}"
+repo="${2:?usage: gh-pr-stack [--pause] <repo-path> <owner/repo> <pr-number>}"
+pr="${3:?usage: gh-pr-stack [--pause] <repo-path> <owner/repo> <pr-number>}"
+
+TMUX_WORKTREE="${TMUX_WORKTREE:-/home/andres.sanchez/bin/tmux-worktree}"
+GH_BROWSER_CMD="${GH_BROWSER_CMD:-/home/andres.sanchez/bin/gh-browser}"
+
+dim=$'\e[2m' cyan=$'\e[36m' yellow=$'\e[33m' green=$'\e[32m' reset=$'\e[0m'
+
+fail() {
+    printf '%s\n' "$@"
+    if ((pause)); then
+        printf '%sPress any key to close%s' "$dim" "$reset"
+        read -rsn1 || true
+    fi
+    exit 1
+}
+
+common="$(git -C "$repo_path" rev-parse --path-format=absolute --git-common-dir)" \
+    || fail "$repo_path is not a git repository (check repoPaths in gh-dash config)."
+catalog="$common/gh-stack"
+[[ -f "$catalog" ]] || fail "#$pr is not in a gh stack." "Import it with: gh stack checkout $pr"
+schema="$(jq -r '.schemaVersion' "$catalog")"
+[[ "$schema" == "1" ]] || fail "unsupported gh-stack catalog schema $schema"
+
+stack="$(jq -c --argjson pr "$pr" \
+    'first(.stacks[] | select(any(.branches[]; .pullRequest.number == $pr)))' "$catalog")"
+[[ -n "$stack" && "$stack" != "null" ]] || fail "#$pr is not in a gh stack." "Import it with: gh stack checkout $pr"
+stack_num="$(jq -r '.number' <<<"$stack")"
+own_branch="$(jq -r --argjson pr "$pr" \
+    'first(.branches[] | select(.pullRequest.number == $pr) | .branch)' <<<"$stack")"
+
+# Map branch -> worktree path.
+declare -A wt_of=()
+while IFS= read -r line; do
+    case "$line" in
+        "worktree "*) cur="${line#worktree }" ;;
+        "branch refs/heads/"*) wt_of["${line#branch refs/heads/}"]="$cur" ;;
+    esac
+done < <(git -C "$repo_path" worktree list --porcelain)
+
+wt="${wt_of[$own_branch]:-}"
+if [[ -z "$wt" ]]; then
+    while IFS= read -r b; do
+        [[ -n "${wt_of[$b]:-}" ]] && { wt="${wt_of[$b]}"; break; }
+    done < <(jq -r '.branches[].branch' <<<"$stack")
+fi
+[[ -n "$wt" ]] || fail "No worktree has stack #$stack_num checked out." "Run: gh stack checkout $pr"
+
+printf '%sLoading stack #%s...%s\n' "$dim" "$stack_num" "$reset"
+view="$(cd "$wt" && gh stack view --json)" || fail "gh stack view failed in $wt"
+jq -e --argjson pr "$pr" 'any(.branches[].pr.number; . == $pr)' <<<"$view" >/dev/null \
+    || fail "gh stack view did not show #$pr; wrong stack?"
+trunk="$(jq -r '.trunk' <<<"$view")"
+pos="$(jq --argjson pr "$pr" '[.branches[].pr.number] | reverse | index($pr) + 1' <<<"$view")"
+
+# Rows (top of stack first): branch \t base \t head \t url \t display...
+wt_branches="$(printf '%s\n' "${!wt_of[@]}" | jq -R . | jq -sc .)"
+mapfile -t rows < <(jq -r --argjson pr "$pr" --argjson wts "$wt_branches" \
+    --arg dim "$dim" --arg cyan "$cyan" --arg yellow "$yellow" \
+    --arg green "$green" --arg reset "$reset" '
+    def state:
+        if .isMerged then $green + "merged" + $reset
+        elif .isQueued then $cyan + "queued" + $reset
+        else .pr.state | ascii_downcase end;
+    .branches | reverse | .[] |
+    [ .name, .base, .head, .pr.url,
+      (if .pr.number == $pr then $cyan + "◀" + $reset else " " end) + " #" + (.pr.number | tostring),
+      state + (if .needsRebase then " " + $yellow + "⚠" + $reset else "" end),
+      .name + (if .name as $n | any($wts[]; . == $n) then $dim + " [wt]" + $reset else "" end)
+    ] | join("\t")' <<<"$view")
+
+sel="$(printf '%s\n' "${rows[@]}" | fzf --ansi --delimiter=$'\t' --with-nth=5.. \
+    --header="Stack #$stack_num · trunk $trunk · enter: worktree  ctrl-o: open PR  ctrl-s: open stack  ctrl-y: copy PR url  esc: close" \
+    --bind "load:pos($pos)" --preview-window='right,50%,wrap,nohidden' \
+    --preview "git -C $(printf '%q' "$wt") log --oneline --color=always {2}..{3} 2>/dev/null; echo; git -C $(printf '%q' "$wt") diff --stat --color=always {2}..{3} 2>/dev/null" \
+    --bind "ctrl-o:execute-silent($(printf '%q' "$GH_BROWSER_CMD") {4})" \
+    --bind "ctrl-s:execute-silent($(printf '%q' "$GH_BROWSER_CMD") $(printf '%q' "https://github.com/$repo/stack/$stack_num"))" \
+    --bind 'ctrl-y:execute-silent(printf %s {4} | tmux load-buffer -w - && tmux display-message "Copied: {4}")')" || exit 0
+
+branch="$(cut -d$'\t' -f1 <<<"$sel")"
+cd "$repo_path" && exec "$TMUX_WORKTREE" "$branch"

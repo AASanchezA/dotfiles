@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+clean=0
+dry_run=0
+pause=0
+repo=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --clean)   clean=1; shift ;;
+        --dry-run) dry_run=1; shift ;;
+        --pause)   pause=1; shift ;;
+        *) repo="$1"; shift ;;
+    esac
+done
+[[ -z "$repo" ]] && repo="$(git rev-parse --show-toplevel)"
+
+# worktrees under $repo/wt/ -> branch names
+declare -a wt_paths wt_branches
+while IFS= read -r line; do
+    case "$line" in
+        "worktree "*)
+            cur_path="${line#worktree }"
+            cur_branch=""
+            ;;
+        "branch refs/heads/"*)
+            cur_branch="${line#branch refs/heads/}"
+            if [[ "$cur_path" == "$repo/wt/"* ]]; then
+                wt_paths+=("$cur_path")
+                wt_branches+=("$cur_branch")
+            fi
+            ;;
+    esac
+done < <(git -C "$repo" worktree list --porcelain)
+
+nwo="$(cd "$repo" && gh repo view --json nameWithOwner -q .nameWithOwner)"
+
+# fetch PR state per branch in parallel
+tmpdir="$(mktemp -d)"
+trap 'rm -rf "$tmpdir"' EXIT
+for i in "${!wt_branches[@]}"; do
+    (
+        json="$(gh pr list -R "$nwo" --head "${wt_branches[$i]}" --state all --limit 1 \
+            --json number,state,isDraft 2>/dev/null || true)"
+        dirty="$(git -C "${wt_paths[$i]}" status --porcelain | wc -l | tr -d ' ')"
+        num="-" state="NONE"
+        if [[ -n "$json" ]] && [[ "$json" != "[]" ]]; then
+            num="$(jq -r '.[0].number' <<<"$json")"
+            case "$(jq -r '.[0].state' <<<"$json")" in
+                MERGED) state="MERGED" ;;
+                CLOSED) state="CLOSED" ;;
+                *)
+                    if [[ "$(jq -r '.[0].isDraft' <<<"$json")" == "true" ]]; then
+                        state="DRAFT"
+                    else
+                        state="OPEN"
+                    fi
+                    ;;
+            esac
+        fi
+        printf '%s\t%s\t%s\t%s\t%s\n' "$state" "$num" "$dirty" \
+            "${wt_branches[$i]}" "${wt_paths[$i]}" > "$tmpdir/$i"
+    ) &
+done
+wait
+
+rows="$(cat "$tmpdir"/* 2>/dev/null | awk -F'\t' '
+    { o = ( $1=="MERGED" ? 0 : $1=="CLOSED" ? 1 : $1=="NONE" ? 2 : $1=="DRAFT" ? 3 : 4 )
+      print o "\t" $4 "\t" $0 }' | sort -t$'\t' -k1,1n -k2,2 | cut -f3-)"
+
+c_reset=""
+color() { :; }
+if [[ -t 1 ]] || [[ "$clean" == 1 ]]; then
+    c_reset=$'\e[0m'
+    color() {
+        case "$1" in
+            MERGED) printf '\e[35m' ;;
+            CLOSED) printf '\e[31m' ;;
+            NONE)   printf '\e[90m' ;;
+            DRAFT)  printf '\e[33m' ;;
+            OPEN)   printf '\e[32m' ;;
+        esac
+    }
+fi
+
+fmt_row() { # state num dirty branch -> aligned colored text
+    printf '%s%-7s%s %-6s %-5s %s' "$(color "$1")" "$1" "$c_reset" "$2" "$3" "$4"
+}
+
+if [[ "$clean" != 1 ]]; then
+    printf '%-7s %-6s %-5s %s\n' STATE PR DIRTY BRANCH
+    while IFS=$'\t' read -r st num dirty br path; do
+        [[ -z "$st" ]] && continue
+        fmt_row "$st" "$num" "$dirty" "$br"
+        printf '\n'
+    done <<<"$rows"
+    echo
+    echo "remove: git -C $repo worktree remove wt/<branch>"
+    [[ "$pause" == 1 ]] && read -n1 -s -r -p 'press any key' || true
+    exit 0
+fi
+
+# --clean: fzf multi-select over the aligned rows, tab-separated with wt path
+fzf_in="$tmpdir/fzf_in"
+{
+    printf '%-7s %-6s %-5s %s\n' STATE PR DIRTY BRANCH
+    while IFS=$'\t' read -r st num dirty br path; do
+        [[ -z "$st" ]] && continue
+        fmt_row "$st" "$num" "$dirty" "$br"
+        printf '\t%s\n' "$path"
+    done <<<"$rows"
+} > "$fzf_in"
+
+selected="$(fzf --multi --ansi --header-lines=1 --marker='✓' \
+    --delimiter=$'\t' --with-nth=1 --accept-nth=2 \
+    --header='Tab: toggle  Enter: clean  Esc: quit' < "$fzf_in" || true)"
+[[ -z "$selected" ]] && exit 0
+
+# confirm: show what will be removed
+echo "Selected worktrees:"
+n_sel=0
+while IFS= read -r path; do
+    [[ -z "$path" ]] && continue
+    n_sel=$((n_sel + 1))
+    row="$(awk -F'\t' -v p="$path" '$5==p' "$tmpdir"/* | head -1)"
+    st="$(cut -f1 <<<"$row")"
+    br="$(cut -f4 <<<"$row")"
+    dirty="$(cut -f3 <<<"$row")"
+    line="$(printf '%-7s %s' "$st" "$br")"
+    if [[ "$dirty" != "0" ]]; then
+        line+=$(printf '  \e[31m!! %s uncommitted changes (will be lost)\e[0m' "$dirty")
+    fi
+    echo "  $line"
+done <<<"$selected"
+
+ans=""
+read -r -p "Remove $n_sel worktree(s)? [y/N] " ans || true
+if [[ "$ans" != "y" && "$ans" != "Y" ]]; then
+    echo "aborted"
+    [[ "$pause" == 1 ]] && read -n1 -s -r -p 'press any key' || true
+    exit 0
+fi
+
+while IFS= read -r path; do
+    [[ -z "$path" ]] && continue
+    row="$(awk -F'\t' -v p="$path" '$5==p' "$tmpdir"/* | head -1)"
+    br="$(cut -f4 <<<"$row")"
+
+    if [[ "$dry_run" == 1 ]]; then
+        echo "dry-run: (cd \"$path\" && bazel clean --expunge)"
+        echo "dry-run: git -C \"$repo\" worktree remove --force \"$path\""
+    else
+        (cd "$path" && bazel clean --expunge) ||
+            echo "warning: bazel clean --expunge failed in $path" >&2
+        if git -C "$repo" worktree remove --force "$path"; then
+            rm_ok="ok"
+        else
+            rm_ok="failed"
+        fi
+    fi
+
+    if [[ -n "${TMUX:-}" ]]; then
+        win="$(tr './' '__' <<<"$br")"
+        session="$(tmux display-message -p '#S')"
+        cur_win="$(tmux display-message -p '#W')"
+        if [[ "$dry_run" == 1 ]]; then
+            echo "dry-run: tmux kill-window -t \"$session:$win\""
+        elif [[ "$win" == "$cur_win" ]]; then
+            echo "note: tmux window $session:$win is current; not killing"
+        elif tmux list-windows -t "$session" -F '#W' | grep -qxF "$win"; then
+            tmux kill-window -t "$session:$win"
+        fi
+    fi
+    if [[ "$dry_run" != 1 ]]; then
+        echo "remove $path: $rm_ok"
+    fi
+done <<<"$selected"
+
+[[ "$pause" == 1 ]] && read -n1 -s -r -p 'press any key' || true

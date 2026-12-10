@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# GH_BROWSER handler: over SSH copy the URL to the local clipboard (OSC 52), else open it.
+url="$1"
+if [ -z "$SSH_CONNECTION" ] && [ -n "$DISPLAY$WAYLAND_DISPLAY" ]; then
+  exec xdg-open "$url"
+fi
+if [ -n "$TMUX" ]; then
+  printf '%s' "$url" | tmux load-buffer -w -
+  tmux display-message "Copied: $url"
+else
+  printf '\e]52;c;%s\a' "$(printf '%s' "$url" | base64 -w0)" > /dev/tty
+fi

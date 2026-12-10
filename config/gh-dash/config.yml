@@ -1,0 +1,187 @@
+prSections:
+    - title: My Pull Requests
+      filters: is:open author:@me
+    - title: My Stacks
+      filters: is:open author:@me -base:main -base:master
+      layout:
+        base:
+          hidden: false
+          width: 30
+    - title: Ready to Merge
+      filters: is:open author:@me review:approved status:success
+    - title: CI Failing
+      filters: is:open author:@me status:failure
+    - title: Drafts
+      filters: is:open author:@me draft:true
+    - title: Needs My Review
+      filters: is:open review-requested:@me draft:false
+    - title: Involved
+      filters: is:open involves:@me -author:@me -review-requested:@me
+issuesSections:
+    - title: My Issues
+      filters: is:open author:@me
+    - title: Assigned
+      filters: is:open assignee:@me
+    - title: Involved
+      filters: is:open involves:@me -author:@me
+notificationsSections:
+    - title: Created
+      filters: reason:author
+    - title: Participating
+      filters: reason:participating
+    - title: Mentioned
+      filters: reason:mention
+    - title: Review Requested
+      filters: reason:review-requested
+    - title: Assigned
+      filters: reason:assign
+    - title: Subscribed
+      filters: reason:subscribed
+    - title: Team Mentioned
+      filters: reason:team-mention
+repo:
+    branchesRefetchIntervalSeconds: 30
+    prsRefetchIntervalSeconds: 60
+defaults:
+    preview:
+        open: true
+        width: 0.45
+        height: 0.6
+        position: auto
+    prsLimit: 20
+    prApproveComment: LGTM
+    issuesLimit: 20
+    notificationsLimit: 20
+    view: prs
+    layout:
+        prs:
+            updatedAt:
+                width: 5
+            createdAt:
+                width: 5
+            repo:
+                width: 20
+            author:
+                width: 15
+            authorIcon:
+                hidden: false
+            labels:
+                width: 22
+                hidden: true
+            assignees:
+                width: 20
+                hidden: true
+            base:
+                width: 15
+                hidden: true
+            lines:
+                width: 15
+        issues:
+            updatedAt:
+                width: 5
+            createdAt:
+                width: 5
+            repo:
+                width: 15
+            creator:
+                width: 10
+            creatorIcon:
+                hidden: false
+            assignees:
+                width: 20
+                hidden: true
+    refetchIntervalMinutes: 10
+keybindings:
+  prs:
+    - key: C
+      name: checkout or open worktree + octo review
+      command: >
+        cd "{{.RepoPath}}" &&
+        if [ -d "wt/{{.HeadRefName}}" ]; then
+        /home/andres.sanchez/bin/tmux-worktree "{{.HeadRefName}}" &&
+        tmux send-keys -t "$(tmux display-message -p '#S'):$(echo '{{.HeadRefName}}' | tr './' '__')"
+        'nvim -c ":Octo pr edit {{.PrNumber}}"' Enter;
+        else
+        gh pr checkout {{.PrNumber}} &&
+        tmux split-window -h -c "{{.RepoPath}}" 'nvim -c ":Octo pr edit {{.PrNumber}}" || read';
+        fi
+    - key: W
+      name: worktree + octo review
+      command: >
+        cd "{{.RepoPath}}" &&
+        /home/andres.sanchez/bin/tmux-worktree "{{.HeadRefName}}" &&
+        tmux send-keys -t "$(tmux display-message -p '#S'):$(echo '{{.HeadRefName}}' | tr './' '__')"
+        'nvim -c ":Octo pr edit {{.PrNumber}}"' Enter
+    - key: M
+      name: auto-merge (merge queue)
+      command: gh pr merge {{.PrNumber}} --auto --repo {{.RepoName}}
+    - key: S
+      name: show PR stack
+      command: >
+        tmux display-popup -E -w 90% -h 70%
+        "/home/andres.sanchez/bin/gh-pr-stack --pause '{{.RepoPath}}' '{{.RepoName}}' '{{.PrNumber}}'"
+    - key: y
+      name: copy number (osc52)
+      command: printf '%s' '{{.PrNumber}}' | tmux load-buffer -w -
+    - key: Y
+      name: copy url (osc52)
+      command: printf '%s' 'https://github.com/{{.RepoName}}/pull/{{.PrNumber}}' | tmux load-buffer -w -
+  issues:
+    - key: y
+      name: copy number (osc52)
+      command: printf '%s' '{{.IssueNumber}}' | tmux load-buffer -w -
+    - key: Y
+      name: copy url (osc52)
+      command: printf '%s' 'https://github.com/{{.RepoName}}/issues/{{.IssueNumber}}' | tmux load-buffer -w -
+  universal:
+    - key: T
+      name: worktree status / cleanup
+      command: >
+        tmux display-popup -E -w 90% -h 70%
+        "/home/andres.sanchez/bin/wt-status --clean --pause '{{.RepoPath}}'"
+repoPaths:
+  BlueRiverTechnology/brt: /home/andres.sanchez/proj/github.com/BlueRiverTechnology/brt.git
+  ":owner/:repo": /home/andres.sanchez/proj/github.com/:owner/:repo
+theme:
+  ui:
+    sectionsShowCount: true
+    table:
+      showSeparators: true
+      compact: false
+  colors:
+    text:
+      primary: "#ebdbb2"
+      secondary: "#d5c4a1"
+      inverted: "#282828"
+      faint: "#928374"
+      warning: "#fb4934"
+      success: "#b8bb26"
+      error: "#fb4934"
+      actor: "#d5c4a1"
+    background:
+      selected: "#504945"
+    border:
+      primary: "#665c54"
+      secondary: "#504945"
+      faint: "#3c3836"
+    icon:
+      newcontributor: "#8ec07c"
+      contributor: "#83a598"
+      collaborator: "#fabd2f"
+      member: "#fabd2f"
+      owner: "#fe8019"
+      unknownrole: "#928374"
+icons:
+  inline:
+    newcontributor: "󰎔"
+    contributor: ""
+    collaborator: ""
+    member: ""
+    owner: ""
+    unknownrole: "󰭙"
+pager:
+    diff: /home/andres.sanchez/bin/gh-dash-diff-pager
+confirmQuit: false
+showAuthorIcons: true
+smartFilteringAtLaunch: true
+includeReadNotifications: false

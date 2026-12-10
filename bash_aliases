@@ -213,3 +213,8 @@ alias got_who_built_this='git shortlog -sn --no-merges'
 alias got_where_do_bugs_cluster='git log -i -E --grep=\"fix\|bug\|broken\" --name-only --format='' | sort | uniq -c | sort -nr | head -20'
 alias got_is_this_project_accelerating_or_dying='git log --format=\"%ad\" --date=format:\"%Y-%m\" | sort | uniq -c'
 alias got_how_often_is_the_team_firefighting='git log --oneline --since=\"1\ year\ ago\" | grep -iE \"revert\|hotfix\|emergency\|rollback\"'
+
+function wt_cleanup () {
+    git worktree list --porcelain |grep worktree |awk '{print $2}' |grep "\/wt\/" | fzf | xargs -I{} bash -c "pushd {}; bazel clean --expunge; popd ; git worktree remove --force {}"
+    df -h
+}
