@@ -112,8 +112,7 @@ plugins=(
   web-search
   systemadmin
   tmux
-  archlinux
-  # ubuntu
+  ubuntu
   # kubectl
   docker
   docker-compose
@@ -194,6 +193,7 @@ if [ -f ~/.bash_export ]; then
 	. ~/.bash_export 
 fi
 
+[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
 test $(command -v fzf) && eval "$(fzf --zsh)" || echo "Fzf not installed"
 test $(command -v fd) && true || echo "Please Install fd"
 

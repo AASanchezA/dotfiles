@@ -102,38 +102,16 @@ require("lazy").setup({
     { "sainnhe/everforest" },
     { "sainnhe/gruvbox-material" },
     {
-        "olimorris/codecompanion.nvim",
-        config = true,
-        dependencies = {
-            "nvim-lua/plenary.nvim",
-            "nvim-treesitter/nvim-treesitter",
-        },
-    },
-    {
-        'claydugo/browsher.nvim',
-        event = "VeryLazy",
-        config = function()
-            -- Specify empty to use below default options
-            require('browsher').setup()
-        end
+      'claydugo/browsher.nvim',
+      event = "VeryLazy",
+      config = function()
+        -- Specify empty to use below default options
+        require('browsher').setup()
+      end
     },
     {
         'nvim-lualine/lualine.nvim',
         dependencies = { 'nvim-tree/nvim-web-devicons' }
-    },
-    {
-        "kawre/leetcode.nvim",
-        build = ":TSUpdate html", -- if you have `nvim-treesitter` installed
-        dependencies = {
-            "nvim-telescope/telescope.nvim",
-            -- "ibhagwan/fzf-lua",
-            "nvim-lua/plenary.nvim",
-            "MunifTanjim/nui.nvim",
-            "nvim-treesitter/nvim-treesitter",
-        },
-        opts = {
-            -- configuration goes here
-        },
     },
     {
         "folke/snacks.nvim",
@@ -167,5 +145,4 @@ require("lazy").setup({
             "nvim-tree/nvim-web-devicons", -- optional if file_panel.icons is a function
         },
     }
-
 })

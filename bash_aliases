@@ -86,6 +86,7 @@ alias e='emacs -nw'
 alias eg='emacsclient -create-frame --alternate-editor=""' 
 alias ec='emacsclient --alternate-editor="" -t'
 
+alias nvim='~/neovim/bin/nvim'
 # Vim Alias
 alias v='vim'
 if command -v nvim &> /dev/null
@@ -215,6 +216,10 @@ alias got_is_this_project_accelerating_or_dying='git log --format=\"%ad\" --date
 alias got_how_often_is_the_team_firefighting='git log --oneline --since=\"1\ year\ ago\" | grep -iE \"revert\|hotfix\|emergency\|rollback\"'
 
 function wt_cleanup () {
-    git worktree list --porcelain |grep worktree |awk '{print $2}' |grep "\/wt\/" | fzf | xargs -I{} bash -c "pushd {}; bazel clean --expunge; popd ; git worktree remove --force {}"
+    git worktree list --porcelain |grep worktree |awk '{print $2}' |grep "\/wt\/" | fzf | xargs -I{} bash -c "pushd {}; bazel clean --expunge; popd ; git worktree remove --force {}; git branch -D {};"
     df -h
+}
+
+function wt_cd () {
+    cd $(git worktree list --porcelain |grep worktree |awk '{print $2}' |grep "\/wt\/" | fzf)
 }
